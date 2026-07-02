@@ -1,0 +1,57 @@
+name: Build Magisk bootloop threshold 10
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout driver
+        uses: actions/checkout@v4
+
+      - name: Checkout Magisk v30.7 source
+        uses: actions/checkout@v4
+        with:
+          repository: topjohnwu/Magisk
+          ref: 14ea5cfb4a5771c742f7c3fd1e685bdbfac7aa8c
+          path: Magisk
+          submodules: recursive
+
+      - name: Apply bootloop threshold patch
+        run: |
+          set -euo pipefail
+          cd Magisk
+          git apply --check ../patches/magisk-bootloop-threshold-10.patch
+          git apply ../patches/magisk-bootloop-threshold-10.patch
+          grep -n 'boot_cnt >= 10' native/src/core/bootstages.rs
+
+      - name: Setup Magisk build environment
+        uses: ./Magisk/.github/actions/setup
+
+      - name: Build arm64 magisk binary
+        run: |
+          set -euo pipefail
+          cd Magisk
+          cat > config.prop <<'EOF2'
+          version=30.7-bl10
+          versionCode=30700
+          outdir=out
+          abiList=arm64-v8a
+          EOF2
+          python3 build.py -vr native magisk
+          mkdir -p ../out
+          cp -av native/out/arm64-v8a/magisk ../out/magisk-arm64-v8a-bootloop10
+          xz -zk -9e ../out/magisk-arm64-v8a-bootloop10
+          sha256sum ../out/* > ../out/SHA256SUMS
+          file ../out/* || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: magisk-arm64-v30.7-bootloop10
+          path: out
+          if-no-files-found: error
